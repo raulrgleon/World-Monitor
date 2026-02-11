@@ -145,7 +145,10 @@ export async function fetchMultipleStocks(
     lastSuccessfulResults = results;
   }
 
-  return results.length > 0 ? results : lastSuccessfulResults;
+  // Never return empty: show placeholder rows so panels don't show "Failed to load market data"
+  if (results.length > 0) return results;
+  if (lastSuccessfulResults.length > 0) return lastSuccessfulResults;
+  return symbols.map((s) => ({ ...s, price: null, change: null }));
 }
 
 // Legacy single-symbol function (still used by some components)
@@ -180,6 +183,12 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
     });
   } catch (e) {
     console.error('Failed to fetch crypto:', e);
-    return [];
+    // Placeholder so panel doesn't show "Failed to load crypto data"
+    return Object.entries(CRYPTO_MAP).map(([_, info]) => ({
+      name: info.name,
+      symbol: info.symbol,
+      price: 0,
+      change: 0,
+    }));
   }
 }

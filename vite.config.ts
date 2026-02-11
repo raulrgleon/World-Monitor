@@ -1,6 +1,9 @@
 import { defineConfig, type Plugin } from 'vite';
-import { resolve } from 'path';
+import { resolve, dirname } from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 import pkg from './package.json';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const VARIANT_META: Record<string, {
   title: string;
@@ -119,11 +122,62 @@ function youtubeLivePlugin(): Plugin {
   };
 }
 
+// In dev, run Vercel-style API handlers so feeds, markets, and predictions work
+const DEV_API_PATHS = [
+  '/api/finnhub', '/api/yahoo-finance', '/api/coingecko',
+  '/api/rss-proxy', '/api/polymarket', '/api/fred-data',
+];
+const HANDLER_MAP: Record<string, string> = {
+  '/api/finnhub': 'finnhub.js',
+  '/api/yahoo-finance': 'yahoo-finance.js',
+  '/api/coingecko': 'coingecko.js',
+  '/api/rss-proxy': 'rss-proxy.js',
+  '/api/polymarket': 'polymarket.js',
+  '/api/fred-data': 'fred-data.js',
+};
+
+function apiDevPlugin(): Plugin {
+  return {
+    name: 'api-dev',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const pathname = req.url?.split('?')[0] || '';
+        if (!DEV_API_PATHS.includes(pathname)) {
+          return next();
+        }
+        const script = HANDLER_MAP[pathname];
+        if (!script) return next();
+        try {
+          const url = `http://localhost${req.url}`;
+          const request = new Request(url, { method: req.method || 'GET', headers: req.headers as HeadersInit });
+          const modulePath = pathToFileURL(resolve(__dirname, 'api', script)).href;
+          const mod = await import(modulePath);
+          const handler = mod.default;
+          if (typeof handler !== 'function') {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: 'Invalid API handler' }));
+            return;
+          }
+          const response = await handler(request);
+          res.statusCode = response.status;
+          response.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await response.text());
+        } catch (err) {
+          console.error(`[API Dev] ${pathname} error:`, err);
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: 'Failed to run API handler' }));
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
-  plugins: [htmlVariantPlugin(), youtubeLivePlugin()],
+  plugins: [htmlVariantPlugin(), youtubeLivePlugin(), apiDevPlugin()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
