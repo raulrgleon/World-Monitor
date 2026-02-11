@@ -8,6 +8,15 @@ export class MarketPanel extends Panel {
     super({ id: 'markets', title: 'Markets' });
   }
 
+  private sparklineSvg(changePercent: number): string {
+    const w = 24; const h = 10;
+    const mid = h / 2;
+    const slope = Math.max(-3, Math.min(3, changePercent * 0.15));
+    const y2 = mid - slope * (w / 2);
+    const path = `M 0 ${mid} L ${w} ${y2}`;
+    return `<svg class="market-sparkline" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+  }
+
   public renderMarkets(data: MarketData[]): void {
     if (data.length === 0) {
       this.showError('Failed to load market data');
@@ -20,13 +29,15 @@ export class MarketPanel extends Panel {
           const priceStr = stock.price != null ? formatPrice(stock.price) : '—';
           const changeStr = stock.change != null ? formatChange(stock.change) : '—';
           const changeClass = stock.change != null ? getChangeClass(stock.change) : '';
+          const spark = stock.change != null ? `<span class="market-spark-wrap ${changeClass}">${this.sparklineSvg(stock.change)}</span>` : '';
           return `
-      <div class="market-item">
+      <div class="market-item" title="Price and % change vs previous close">
         <div class="market-info">
           <span class="market-name">${escapeHtml(stock.name)}</span>
           <span class="market-symbol">${escapeHtml(stock.display)}</span>
         </div>
         <div class="market-data">
+          ${spark}
           <span class="market-price">${priceStr}</span>
           <span class="market-change ${changeClass}">${changeStr}</span>
         </div>

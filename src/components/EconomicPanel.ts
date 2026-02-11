@@ -105,6 +105,15 @@ export class EconomicPanel extends Panel {
     });
   }
 
+  private sparklineSvg(changePercent: number): string {
+    const w = 20; const h = 8;
+    const mid = h / 2;
+    const slope = Math.max(-2, Math.min(2, changePercent * 0.2));
+    const y2 = mid - slope * (w / 2);
+    const path = `M 0 ${mid} L ${w} ${y2}`;
+    return `<svg class="economic-sparkline" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>`;
+  }
+
   private getSourceLabel(): string {
     switch (this.activeTab) {
       case 'indicators': return 'FRED';
@@ -127,13 +136,15 @@ export class EconomicPanel extends Panel {
             ? (series.change > 0 ? '▲' : series.change < 0 ? '▼' : '–')
             : '';
 
+          const spark = series.changePercent != null ? `<span class="economic-spark-wrap ${escapeHtml(changeClass)}">${this.sparklineSvg(series.changePercent)}</span>` : '';
           return `
-            <div class="economic-indicator" data-series="${escapeHtml(series.id)}">
+            <div class="economic-indicator" data-series="${escapeHtml(series.id)}" title="FRED series: value and change vs prior period">
               <div class="indicator-header">
                 <span class="indicator-name">${escapeHtml(series.name)}</span>
                 <span class="indicator-id">${escapeHtml(series.id)}</span>
               </div>
               <div class="indicator-value">
+                ${spark}
                 <span class="value">${escapeHtml(String(series.value !== null ? series.value : 'N/A'))}${escapeHtml(series.unit)}</span>
                 <span class="change ${escapeHtml(changeClass)}">${escapeHtml(arrow)} ${escapeHtml(changeStr)}</span>
               </div>

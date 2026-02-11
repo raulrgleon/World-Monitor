@@ -157,7 +157,7 @@ export class LiveNewsPanel extends Panel {
     if (this.isPlaying) {
       this.wasPlayingBeforeIdle = true;
       this.isPlaying = false;
-      this.updateLiveIndicator();
+      this.updateLiveButtonState();
     }
     // Destroy player completely to free memory (iframe consumes ~115 kB/s even when paused)
     this.destroyPlayer();
@@ -183,7 +183,7 @@ export class LiveNewsPanel extends Panel {
   private resumeFromIdle(): void {
     if (this.wasPlayingBeforeIdle && !this.isPlaying) {
       this.isPlaying = true;
-      this.updateLiveIndicator();
+      this.updateLiveButtonState();
       // Reinitialize the player
       void this.initializePlayer();
     }
@@ -193,7 +193,7 @@ export class LiveNewsPanel extends Panel {
     this.liveBtn = document.createElement('button');
     this.liveBtn.className = 'live-indicator-btn';
     this.liveBtn.title = 'Toggle playback';
-    this.updateLiveIndicator();
+    this.updateLiveButtonState();
     this.liveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.togglePlayback();
@@ -203,7 +203,7 @@ export class LiveNewsPanel extends Panel {
     header?.appendChild(this.liveBtn);
   }
 
-  private updateLiveIndicator(): void {
+  private updateLiveButtonState(): void {
     if (!this.liveBtn) return;
     this.liveBtn.innerHTML = this.isPlaying
       ? '<span class="live-dot"></span>Live'
@@ -214,7 +214,7 @@ export class LiveNewsPanel extends Panel {
   private togglePlayback(): void {
     this.isPlaying = !this.isPlaying;
     this.wasPlayingBeforeIdle = this.isPlaying; // Track user intent
-    this.updateLiveIndicator();
+    this.updateLiveButtonState();
     this.syncPlayerState();
   }
 

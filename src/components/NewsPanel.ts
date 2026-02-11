@@ -35,6 +35,7 @@ export class NewsPanel extends Panel {
   private renderRequestId = 0;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
+  private filterInput: HTMLInputElement | null = null;
 
   // Panel summary feature
   private summaryBtn: HTMLButtonElement | null = null;
@@ -46,8 +47,30 @@ export class NewsPanel extends Panel {
     super({ id, title, showCount: true, trackActivity: true });
     this.createDeviationIndicator();
     this.createSummarizeButton();
+    this.createFilterInput();
     this.setupActivityTracking();
     this.initWindowedList();
+  }
+
+  private createFilterInput(): void {
+    this.filterInput = document.createElement('input');
+    this.filterInput.type = 'search';
+    this.filterInput.placeholder = 'Filter…';
+    this.filterInput.className = 'panel-filter-input';
+    this.filterInput.setAttribute('aria-label', 'Filter news');
+    this.filterInput.style.display = 'none';
+    this.element.insertBefore(this.filterInput, this.content);
+    this.filterInput.addEventListener('input', () => this.applyFilter());
+  }
+
+  private applyFilter(): void {
+    const q = this.filterInput?.value?.trim().toLowerCase() ?? '';
+    this.content.querySelectorAll('.item').forEach((el) => {
+      const title = el.querySelector('.item-title')?.textContent?.toLowerCase() ?? '';
+      const source = el.querySelector('.item-source')?.textContent?.toLowerCase() ?? '';
+      const match = !q || title.includes(q) || source.includes(q);
+      (el as HTMLElement).style.display = match ? '' : 'none';
+    });
   }
 
   private initWindowedList(): void {
@@ -321,17 +344,64 @@ export class NewsPanel extends Panel {
       };
     });
 
+    // Show/hide filter when we have items
+    if (this.filterInput) {
+      this.filterInput.style.display = sorted.length > 3 ? 'block' : 'none';
+      this.filterInput.value = '';
+    }
+
     // Use windowed rendering for large lists, direct render for small
     if (this.useVirtualScroll && sorted.length > VIRTUAL_SCROLL_THRESHOLD && this.windowedList) {
       this.windowedList.setItems(prepared);
     } else {
-      // Direct render for small lists
-      const html = prepared
-        .map(p => this.renderClusterHtml(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
-        .join('');
+      const html = this.buildGroupedNewsHtml(prepared);
       this.setContent(html);
       this.bindRelatedAssetEvents();
     }
+  }
+
+  private timeGroup(date: Date): 'today' | 'yesterday' | 'week' | 'older' {
+    const now = new Date();
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const n = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.floor((n.getTime() - d.getTime()) / 86400000);
+    if (diffDays === 0) return 'today';
+    if (diffDays === 1) return 'yesterday';
+    if (diffDays <= 7) return 'week';
+    return 'older';
+  }
+
+  private buildGroupedNewsHtml(prepared: PreparedCluster[]): string {
+    const groups: { label: string; items: PreparedCluster[] }[] = [];
+    let currentGroup: 'today' | 'yesterday' | 'week' | 'older' | null = null;
+    let currentItems: PreparedCluster[] = [];
+
+    const flush = (label: string) => {
+      if (currentItems.length > 0) {
+        groups.push({ label, items: currentItems });
+        currentItems = [];
+      }
+    };
+
+    const labels = { today: 'Today', yesterday: 'Yesterday', week: 'This week', older: 'Older' };
+    for (const p of prepared) {
+      const g = this.timeGroup(p.cluster.lastUpdated);
+      if (g !== currentGroup) {
+        if (currentGroup) flush(labels[currentGroup]);
+        currentGroup = g;
+      }
+      currentItems.push(p);
+    }
+    if (currentGroup) flush(labels[currentGroup]);
+
+    return groups
+      .map(({ label, items }) => {
+        const itemsHtml = items
+          .map(p => this.renderClusterHtml(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
+          .join('');
+        return `<div class="news-time-group"><div class="news-group-header">${label}</div>${itemsHtml}</div>`;
+      })
+      .join('');
   }
 
   /**

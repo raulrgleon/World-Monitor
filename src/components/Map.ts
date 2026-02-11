@@ -807,15 +807,14 @@ export class MapComponent {
       const baseNode = this.baseLayerGroup.node()!;
       while (baseNode.firstChild) baseNode.removeChild(baseNode.firstChild);
 
-      // Background - extend well beyond viewBox to cover pan/zoom transforms
-      // 3x size in each direction ensures no black bars when panning
+      // Background - light map style (matches DeckGL light basemap)
       this.baseLayerGroup
         .append('rect')
         .attr('x', -width)
         .attr('y', -height)
         .attr('width', width * 3)
         .attr('height', height * 3)
-        .attr('fill', '#020a08');
+        .attr('fill', '#e8eeec');
 
       // Grid
       this.renderGrid(this.baseLayerGroup, width, height);
@@ -898,7 +897,7 @@ export class MapComponent {
         .attr('y1', yStart)
         .attr('x2', x)
         .attr('y2', yStart + height)
-        .attr('stroke', '#0a2a20')
+        .attr('stroke', '#c8d4d0')
         .attr('stroke-width', 0.5);
     }
 
@@ -909,7 +908,7 @@ export class MapComponent {
         .attr('y1', y)
         .attr('x2', width)
         .attr('y2', y)
-        .attr('stroke', '#0a2a20')
+        .attr('stroke', '#c8d4d0')
         .attr('stroke-width', 0.5);
     }
   }
@@ -945,7 +944,7 @@ export class MapComponent {
       .attr('class', 'graticule')
       .attr('d', path)
       .attr('fill', 'none')
-      .attr('stroke', '#1a5045')
+      .attr('stroke', '#a8b8b4')
       .attr('stroke-width', 0.4);
   }
 
@@ -962,8 +961,8 @@ export class MapComponent {
       .append('path')
       .attr('class', 'country')
       .attr('d', path as unknown as string)
-      .attr('fill', '#0d3028')
-      .attr('stroke', '#1a8060')
+      .attr('fill', '#d8e4e0')
+      .attr('stroke', '#9bb5ad')
       .attr('stroke-width', 0.7);
   }
 
@@ -1054,17 +1053,14 @@ export class MapComponent {
     const conflictGroup = this.dynamicLayerGroup.append('g').attr('class', 'conflicts');
 
     CONFLICT_ZONES.forEach((zone) => {
-      const points = zone.coords
-        .map((c) => projection(c as [number, number]))
-        .filter((p): p is [number, number] => p !== null);
-
-      if (points.length > 0) {
-        conflictGroup
-          .append('polygon')
-          .attr('class', 'conflict-zone')
-          .attr('points', points.map((p) => p.join(',')).join(' '));
-        // Labels are now rendered as HTML overlays in renderConflictLabels()
-      }
+      const projected = projection(zone.center as [number, number]);
+      if (projected == null) return;
+      conflictGroup
+        .append('circle')
+        .attr('class', 'conflict-zone')
+        .attr('cx', projected[0])
+        .attr('cy', projected[1])
+        .attr('r', 10);
     });
   }
 
@@ -1077,7 +1073,7 @@ export class MapComponent {
       high: 'rgba(255, 100, 0, 0.25)',
       moderate: 'rgba(255, 200, 0, 0.2)',
     };
-    const defaultFill = '#0d3028';
+    const defaultFill = '#d8e4e0';
     const useSanctions = this.state.layers.sanctions;
 
     this.baseLayerGroup.selectAll('.country').each(function (datum) {

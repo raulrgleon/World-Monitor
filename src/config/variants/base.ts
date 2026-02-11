@@ -56,6 +56,7 @@ export const STORAGE_KEYS = {
   panels: 'worldmonitor-panels',
   monitors: 'worldmonitor-monitors',
   mapLayers: 'worldmonitor-layers',
+  mapViewState: 'worldmonitor-map-view',
   disabledFeeds: 'worldmonitor-disabled-feeds',
 } as const;
 

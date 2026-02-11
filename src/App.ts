@@ -1121,6 +1121,19 @@ export class App {
           <button class="copy-link-btn" id="copyLinkBtn">Copy Link</button>
           <span class="time-display" id="timeDisplay">--:--:-- UTC</span>
           <button class="fullscreen-btn" id="fullscreenBtn" title="Toggle Fullscreen">⛶</button>
+          <button class="compact-view-btn" id="compactViewBtn" title="Compact view">⊟</button>
+          <select class="theme-select" id="themeSelect" title="Color theme" aria-label="Color theme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="steel">Steel</option>
+            <option value="highcontrast">High contrast</option>
+          </select>
+          <select class="theme-select font-select" id="fontSelect" title="Font" aria-label="Font">
+            <option value="mono">Mono</option>
+            <option value="system">System</option>
+            <option value="sans">Sans</option>
+            <option value="serif">Serif</option>
+          </select>
           <button class="settings-btn" id="settingsBtn">⚙ PANELS</button>
           <button class="sources-btn" id="sourcesBtn">📡 SOURCES</button>
         </div>
@@ -1165,6 +1178,26 @@ export class App {
           <div class="sources-footer">
             <button class="sources-select-all" id="sourcesSelectAll">Select All</button>
             <button class="sources-select-none" id="sourcesSelectNone">Select None</button>
+          </div>
+        </div>
+      </div>
+      <div class="onboarding-overlay" id="onboardingOverlay">
+        <div class="onboarding-modal">
+          <div class="onboarding-header">
+            <h2>Welcome to World Monitor</h2>
+            <button type="button" class="onboarding-close" id="onboardingClose" aria-label="Close">×</button>
+          </div>
+          <div class="onboarding-body">
+            <ul>
+              <li><strong>Map</strong> — Use the region selector or zoom to focus on an area. Toggle layers (conflicts, bases, cables, etc.) from the map or panel settings.</li>
+              <li><strong>Panels</strong> — News, markets, and data load by category. Drag panels to reorder; use the resize handle at the bottom of each panel.</li>
+              <li><strong>Search</strong> — Press <kbd>⌘K</kbd> (or Ctrl+K) to search news, hotspots, markets, and more.</li>
+              <li><strong>Live indicator</strong> — The dot next to each panel title shows data freshness: green = updated in the last 5 min, amber = older.</li>
+            </ul>
+          </div>
+          <div class="onboarding-footer">
+            <label class="onboarding-dismiss"><input type="checkbox" id="onboardingDontShow" /> Don't show again</label>
+            <button type="button" class="onboarding-btn" id="onboardingGotIt">Got it</button>
           </div>
         </div>
       </div>
@@ -1303,14 +1336,15 @@ export class App {
   private createPanels(): void {
     const panelsGrid = document.getElementById('panelsGrid')!;
 
-    // Initialize map in the map section
-    // Default to MENA view on mobile for better focus
-    // Uses deck.gl (WebGL) on desktop, falls back to D3/SVG on mobile
+    // Initialize map: restore view/zoom from URL, then localStorage, then default
     const mapContainer = document.getElementById('mapContainer') as HTMLElement;
+    const savedMapView = (!this.initialUrlState?.view && !this.initialUrlState?.zoom)
+      ? loadFromStorage<{ zoom?: number; view?: MapView }>(STORAGE_KEYS.mapViewState, {})
+      : null;
     this.map = new MapContainer(mapContainer, {
-      zoom: this.isMobile ? 2.5 : 1.0,
-      pan: { x: 0, y: 0 },  // Centered view to show full world
-      view: this.isMobile ? 'mena' : 'global',
+      zoom: savedMapView?.zoom ?? (this.isMobile ? 2.5 : 1.0),
+      pan: { x: 0, y: 0 },
+      view: (savedMapView?.view as MapView) ?? (this.isMobile ? 'mena' : 'global'),
       layers: this.mapLayers,
       timeRange: '7d',
     });
@@ -1569,9 +1603,28 @@ export class App {
       }
     });
 
+    this.setupPanelRetryHandlers();
     this.applyPanelSettings();
     this.applyInitialUrlState();
 
+  }
+
+  private setupPanelRetryHandlers(): void {
+    const p = this.panels;
+    (p['markets'] as Panel)?.setRetryHandler?.(() => this.loadMarkets());
+    (p['heatmap'] as Panel)?.setRetryHandler?.(() => this.loadMarkets());
+    (p['commodities'] as Panel)?.setRetryHandler?.(() => this.loadMarkets());
+    (p['crypto'] as Panel)?.setRetryHandler?.(() => this.loadMarkets());
+    (p['polymarket'] as Panel)?.setRetryHandler?.(() => this.loadPredictions());
+    (p['economic'] as Panel)?.setRetryHandler?.(() => this.loadFredData());
+    (p['gdelt-intel'] as Panel)?.setRetryHandler?.(() => (p['gdelt-intel'] as GdeltIntelPanel)?.refresh?.());
+    (p['cii'] as Panel)?.setRetryHandler?.(() => (p['cii'] as CIIPanel)?.refresh?.());
+    (p['cascade'] as Panel)?.setRetryHandler?.(() => (p['cascade'] as CascadePanel)?.refresh?.());
+    (p['strategic-risk'] as Panel)?.setRetryHandler?.(() => (p['strategic-risk'] as StrategicRiskPanel)?.refresh?.());
+    (p['strategic-posture'] as Panel)?.setRetryHandler?.(() => (p['strategic-posture'] as StrategicPosturePanel)?.refresh?.());
+    Object.keys(this.newsPanels).forEach((key) => {
+      (this.newsPanels[key] as Panel)?.setRetryHandler?.(() => this.loadNews());
+    });
   }
 
   private applyInitialUrlState(): void {
@@ -1773,6 +1826,55 @@ export class App {
     };
     document.addEventListener('fullscreenchange', this.boundFullscreenHandler);
 
+    // Compact view toggle
+    const compactKey = 'worldmonitor-view-compact';
+    try {
+      if (localStorage.getItem(compactKey) === '1') document.body.classList.add('view-compact');
+    } catch {}
+    const compactViewBtn = document.getElementById('compactViewBtn');
+    compactViewBtn?.addEventListener('click', () => {
+      document.body.classList.toggle('view-compact');
+      try {
+        localStorage.setItem(compactKey, document.body.classList.contains('view-compact') ? '1' : '0');
+      } catch {}
+    });
+
+    const themeKey = 'worldmonitor-theme';
+    const themeSelect = document.getElementById('themeSelect') as HTMLSelectElement;
+    try {
+      const saved = localStorage.getItem(themeKey);
+      if (saved && ['dark', 'light', 'steel', 'highcontrast'].includes(saved)) {
+        document.body.classList.remove('theme-dark', 'theme-light', 'theme-steel', 'theme-highcontrast');
+        document.body.classList.add(`theme-${saved}`);
+        if (themeSelect) themeSelect.value = saved;
+      }
+    } catch {}
+    themeSelect?.addEventListener('change', () => {
+      const v = themeSelect.value;
+      document.body.classList.remove('theme-dark', 'theme-light', 'theme-steel', 'theme-highcontrast');
+      document.body.classList.add(`theme-${v}`);
+      try { localStorage.setItem(themeKey, v); } catch {}
+    });
+
+    const fontKey = 'worldmonitor-font';
+    const fontSelect = document.getElementById('fontSelect') as HTMLSelectElement;
+    const fontOptions = ['system', 'sans', 'serif', 'mono'];
+    const fontClasses = fontOptions.map((f) => `font-${f}`);
+    try {
+      const savedFont = localStorage.getItem(fontKey);
+      if (savedFont && fontOptions.includes(savedFont)) {
+        document.body.classList.remove(...fontClasses);
+        document.body.classList.add(`font-${savedFont}`);
+        if (fontSelect) fontSelect.value = savedFont;
+      }
+    } catch {}
+    fontSelect?.addEventListener('change', () => {
+      const v = fontSelect.value;
+      document.body.classList.remove(...fontClasses);
+      document.body.classList.add(`font-${v}`);
+      try { localStorage.setItem(fontKey, v); } catch {}
+    });
+
     // Region selector
     const regionSelect = document.getElementById('regionSelect') as HTMLSelectElement;
     regionSelect?.addEventListener('change', () => {
@@ -1809,6 +1911,29 @@ export class App {
 
     // Idle detection - pause animations after 2 minutes of inactivity
     this.setupIdleDetection();
+
+    // Onboarding (first visit)
+    const onboardingKey = 'worldmonitor-onboarding-done';
+    const onboardingOverlay = document.getElementById('onboardingOverlay');
+    const onboardingClose = document.getElementById('onboardingClose');
+    const onboardingGotIt = document.getElementById('onboardingGotIt');
+    const onboardingDontShow = document.getElementById('onboardingDontShow') as HTMLInputElement;
+    try {
+      if (!localStorage.getItem(onboardingKey) && onboardingOverlay) {
+        onboardingOverlay.classList.add('active');
+      }
+    } catch {}
+    const hideOnboarding = () => {
+      onboardingOverlay?.classList.remove('active');
+      try {
+        if (onboardingDontShow?.checked) localStorage.setItem(onboardingKey, '1');
+      } catch {}
+    };
+    onboardingClose?.addEventListener('click', hideOnboarding);
+    onboardingGotIt?.addEventListener('click', hideOnboarding);
+    onboardingOverlay?.addEventListener('click', (e) => {
+      if (e.target === onboardingOverlay) hideOnboarding();
+    });
   }
 
   private setupIdleDetection(): void {
@@ -1853,12 +1978,16 @@ export class App {
 
     this.map.onStateChanged(() => {
       update();
+      const state = this.map?.getState();
+      if (state) {
+        saveToStorage(STORAGE_KEYS.mapViewState, { zoom: state.zoom, view: state.view });
+      }
       // Sync header region selector with map view
       const regionSelect = document.getElementById('regionSelect') as HTMLSelectElement;
       if (regionSelect && this.map) {
-        const state = this.map.getState();
-        if (regionSelect.value !== state.view) {
-          regionSelect.value = state.view;
+        const s = this.map.getState();
+        if (regionSelect.value !== s.view) {
+          regionSelect.value = s.view;
         }
       }
     });
@@ -2096,11 +2225,10 @@ export class App {
 
   private applyPanelSettings(): void {
     Object.entries(this.panelSettings).forEach(([key, config]) => {
+      // Map is always visible; no hiding via panel toggle
       if (key === 'map') {
         const mapSection = document.getElementById('mapSection');
-        if (mapSection) {
-          mapSection.classList.toggle('hidden', !config.enabled);
-        }
+        if (mapSection) mapSection.classList.remove('hidden');
         return;
       }
       const panel = this.panels[key];
@@ -2298,6 +2426,7 @@ export class App {
       const flushPendingRender = () => {
         if (!panel || !pendingItems) return;
         panel.renderNews(pendingItems);
+        panel.setDataFreshness(new Date());
         pendingItems = null;
         lastRenderTime = Date.now();
       };
@@ -2422,6 +2551,7 @@ export class App {
           const intel = intelResult[0].value;
           if (intelPanel) {
             intelPanel.renderNews(intel);
+            intelPanel.setDataFreshness(new Date());
             const baseline = await updateBaseline('news:intel', intel.length);
             const deviation = calculateDeviation(intel.length, baseline);
             intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
@@ -2490,6 +2620,7 @@ export class App {
       });
       this.latestMarkets = stocks;
       (this.panels['markets'] as MarketPanel).renderMarkets(stocks);
+      (this.panels['markets'] as Panel).setDataFreshness(new Date());
       this.statusPanel?.updateApi('Finnhub', { status: 'ok' });
 
       // Sectors
@@ -2506,6 +2637,7 @@ export class App {
       (this.panels['heatmap'] as HeatmapPanel).renderHeatmap(
         sectors.map((s) => ({ name: s.name, change: s.change }))
       );
+      (this.panels['heatmap'] as Panel).setDataFreshness(new Date());
 
       // Commodities
       const commodities = await fetchMultipleStocks(COMMODITIES, {
@@ -2522,6 +2654,7 @@ export class App {
       (this.panels['commodities'] as CommoditiesPanel).renderCommodities(
         commodities.map((c) => ({ display: c.display, price: c.price, change: c.change }))
       );
+      (this.panels['commodities'] as Panel).setDataFreshness(new Date());
     } catch {
       this.statusPanel?.updateApi('Finnhub', { status: 'error' });
     }
@@ -2530,6 +2663,7 @@ export class App {
       // Crypto
       const crypto = await fetchCrypto();
       (this.panels['crypto'] as CryptoPanel).renderCrypto(crypto);
+      (this.panels['crypto'] as Panel).setDataFreshness(new Date());
       this.statusPanel?.updateApi('CoinGecko', { status: 'ok' });
     } catch {
       this.statusPanel?.updateApi('CoinGecko', { status: 'error' });
@@ -2541,6 +2675,7 @@ export class App {
       const predictions = await fetchPredictions();
       this.latestPredictions = predictions;
       (this.panels['polymarket'] as PredictionPanel).renderPredictions(predictions);
+      (this.panels['polymarket'] as Panel).setDataFreshness(new Date());
 
       this.statusPanel?.updateFeed('Polymarket', { status: 'ok', itemCount: predictions.length });
       this.statusPanel?.updateApi('Polymarket', { status: 'ok' });
@@ -3145,6 +3280,7 @@ export class App {
 
       economicPanel?.setErrorState(false);
       economicPanel?.update(data);
+      (this.panels['economic'] as Panel).setDataFreshness(new Date());
       this.statusPanel?.updateApi('FRED', { status: 'ok' });
       dataFreshness.recordUpdate('economic', data.length);
     } catch {

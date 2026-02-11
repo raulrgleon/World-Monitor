@@ -3,6 +3,9 @@ import type { PredictionMarket } from '@/types';
 import { escapeHtml } from '@/utils/sanitize';
 
 export class PredictionPanel extends Panel {
+  private lastPredictions: PredictionMarket[] = [];
+  private filterInput: HTMLInputElement | null = null;
+
   constructor() {
     super({
       id: 'polymarket',
@@ -16,6 +19,28 @@ export class PredictionPanel extends Panel {
         </ul>
         Source: Polymarket (polymarket.com)`,
     });
+    this.createFilterInput();
+  }
+
+  private createFilterInput(): void {
+    this.filterInput = document.createElement('input');
+    this.filterInput.type = 'search';
+    this.filterInput.placeholder = 'Filter by title…';
+    this.filterInput.className = 'panel-filter-input';
+    this.filterInput.setAttribute('aria-label', 'Filter predictions');
+    this.element.insertBefore(this.filterInput, this.content);
+    this.filterInput.addEventListener('input', () => this.applyFilter());
+  }
+
+  private applyFilter(): void {
+    const q = this.filterInput?.value?.trim().toLowerCase() ?? '';
+    const data = q ? this.lastPredictions.filter((p) => p.title.toLowerCase().includes(q)) : this.lastPredictions;
+    if (data.length === 0 && this.lastPredictions.length > 0) {
+      this.setContent('<div class="panel-filter-empty">No results for this filter.</div>');
+      return;
+    }
+    if (data.length === 0) return;
+    this.setContent(this.buildPredictionsHtml(data));
   }
 
   private formatVolume(volume?: number): string {
@@ -25,13 +50,9 @@ export class PredictionPanel extends Panel {
     return `$${volume.toFixed(0)}`;
   }
 
-  public renderPredictions(data: PredictionMarket[]): void {
-    if (data.length === 0) {
-      this.showError('Failed to load predictions');
-      return;
-    }
-
-    const html = data
+  private buildPredictionsHtml(data: PredictionMarket[]): string {
+    const header = '<div class="predictions-list-header">By volume</div>';
+    return header + data
       .map((p) => {
         const yesPercent = Math.round(p.yesPrice);
         const noPercent = 100 - yesPercent;
@@ -57,7 +78,14 @@ export class PredictionPanel extends Panel {
     `;
       })
       .join('');
+  }
 
-    this.setContent(html);
+  public renderPredictions(data: PredictionMarket[]): void {
+    this.lastPredictions = data;
+    if (data.length === 0) {
+      this.showError('Failed to load predictions');
+      return;
+    }
+    this.setContent(this.buildPredictionsHtml(data));
   }
 }

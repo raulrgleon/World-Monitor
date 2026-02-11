@@ -48,7 +48,10 @@ export class Panel {
   protected header: HTMLElement;
   protected countEl: HTMLElement | null = null;
   protected newBadgeEl: HTMLElement | null = null;
+  protected liveIndicatorEl: HTMLElement | null = null;
   protected panelId: string;
+  private lastDataTime: number | null = null;
+  private liveCheckInterval: ReturnType<typeof setInterval> | null = null;
   private tooltipCloseHandler: (() => void) | null = null;
   private resizeHandle: HTMLElement | null = null;
   private isResizing = false;
@@ -100,6 +103,12 @@ export class Panel {
       headerLeft.appendChild(infoWrapper);
     }
 
+    // Live data indicator (green / amber / grey dot)
+    this.liveIndicatorEl = document.createElement('span');
+    this.liveIndicatorEl.className = 'panel-live-dot no-data';
+    this.liveIndicatorEl.setAttribute('aria-label', 'Data freshness');
+    headerLeft.appendChild(this.liveIndicatorEl);
+
     // Add "new" badge element (hidden by default)
     if (options.trackActivity !== false) {
       this.newBadgeEl = document.createElement('span');
@@ -109,6 +118,7 @@ export class Panel {
     }
 
     this.header.appendChild(headerLeft);
+    this.startLiveIndicatorCheck();
 
     if (options.showCount) {
       this.countEl = document.createElement('span');
@@ -269,8 +279,61 @@ export class Panel {
     `;
   }
 
+  private onRetry: (() => void) | null = null;
+
+  /** Set a retry handler; when set, showError() will display a "Reintentar" button. */
+  public setRetryHandler(fn: (() => void) | null): void {
+    this.onRetry = fn;
+  }
+
   public showError(message = 'Failed to load data'): void {
-    this.content.innerHTML = `<div class="error-message">${message}</div>`;
+    const retryBtn = this.onRetry
+      ? `<button type="button" class="error-retry-btn">Reintentar</button>`
+      : '';
+    this.content.innerHTML = `
+      <div class="error-message">
+        <span class="error-message-text">${message}</span>
+        ${retryBtn}
+      </div>
+    `;
+    if (this.onRetry) {
+      this.content.querySelector('.error-retry-btn')?.addEventListener('click', () => {
+        this.showLoading();
+        this.onRetry?.();
+      });
+    }
+  }
+
+  /** Update the live data indicator. Call when panel data is refreshed. */
+  public setDataFreshness(timestamp: Date | null): void {
+    this.lastDataTime = timestamp ? timestamp.getTime() : null;
+    this.updateLiveIndicator();
+  }
+
+  private startLiveIndicatorCheck(): void {
+    this.liveCheckInterval = setInterval(() => this.updateLiveIndicator(), 30 * 1000);
+  }
+
+  private updateLiveIndicator(): void {
+    if (!this.liveIndicatorEl) return;
+    const FRESH_MS = 5 * 60 * 1000;
+    const STALE_MS = 60 * 60 * 1000;
+    if (this.lastDataTime == null) {
+      this.liveIndicatorEl.className = 'panel-live-dot no-data';
+      this.liveIndicatorEl.title = 'No data yet';
+      return;
+    }
+    const age = Date.now() - this.lastDataTime;
+    if (age <= FRESH_MS) {
+      this.liveIndicatorEl.className = 'panel-live-dot fresh';
+      this.liveIndicatorEl.title = `Updated ${Math.round(age / 60)} min ago`;
+    } else if (age <= STALE_MS) {
+      this.liveIndicatorEl.className = 'panel-live-dot stale';
+      this.liveIndicatorEl.title = `Updated ${Math.round(age / 60000)} min ago`;
+    } else {
+      this.liveIndicatorEl.className = 'panel-live-dot no-data';
+      this.liveIndicatorEl.title = 'Data may be stale';
+    }
   }
 
   public setCount(count: number): void {
@@ -359,6 +422,10 @@ export class Panel {
    * Clean up event listeners and resources
    */
   public destroy(): void {
+    if (this.liveCheckInterval) {
+      clearInterval(this.liveCheckInterval);
+      this.liveCheckInterval = null;
+    }
     if (this.tooltipCloseHandler) {
       document.removeEventListener('click', this.tooltipCloseHandler);
       this.tooltipCloseHandler = null;

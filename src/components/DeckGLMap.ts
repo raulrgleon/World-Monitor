@@ -5,7 +5,7 @@
  */
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import type { Layer, LayersList, PickingInfo } from '@deck.gl/core';
-import { GeoJsonLayer, ScatterplotLayer, PathLayer, IconLayer } from '@deck.gl/layers';
+import { ScatterplotLayer, PathLayer, IconLayer } from '@deck.gl/layers';
 import maplibregl from 'maplibre-gl';
 import type {
   MapLayers,
@@ -274,14 +274,14 @@ export class DeckGLMap {
       container: 'deckgl-basemap',
       style: {
         version: 8,
-        name: 'Dark',
+        name: 'Light',
         sources: {
-          'carto-dark': {
+          'carto-light': {
             type: 'raster',
             tiles: [
-              'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-              'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-              'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+              'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
+              'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
+              'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
             ],
             tileSize: 256,
             attribution: '&copy; <a href="https://carto.com/">CARTO</a>',
@@ -289,17 +289,16 @@ export class DeckGLMap {
         },
         layers: [
           {
-            // Background layer to prevent transparent gaps while tiles load
             id: 'background',
             type: 'background',
             paint: {
-              'background-color': '#0a0f0c',
+              'background-color': '#e8eeec',
             },
           },
           {
-            id: 'carto-dark-layer',
+            id: 'carto-light-layer',
             type: 'raster',
-            source: 'carto-dark',
+            source: 'carto-light',
             minzoom: 0,
             maxzoom: 22,
           },
@@ -963,29 +962,18 @@ export class DeckGLMap {
     });
   }
 
-  private createConflictZonesLayer(): GeoJsonLayer {
-    const geojsonData = {
-      type: 'FeatureCollection' as const,
-      features: CONFLICT_ZONES.map(zone => ({
-        type: 'Feature' as const,
-        properties: { id: zone.id, name: zone.name, intensity: zone.intensity },
-        geometry: {
-          type: 'Polygon' as const,
-          // Coords are already [lon, lat] which is GeoJSON standard
-          coordinates: [zone.coords],
-        },
-      })),
-    };
-
-    return new GeoJsonLayer({
+  private createConflictZonesLayer(): ScatterplotLayer {
+    return new ScatterplotLayer({
       id: 'conflict-zones-layer',
-      data: geojsonData,
-      filled: true,
-      stroked: true,
+      data: CONFLICT_ZONES,
+      getPosition: (d) => [d.center[0], d.center[1]],
+      getRadius: () => 80000,
+      radiusMinPixels: 10,
+      radiusMaxPixels: 28,
       getFillColor: () => COLORS.conflict,
-      getLineColor: () => [255, 0, 0, 180] as [number, number, number, number],
-      getLineWidth: 2,
-      lineWidthMinPixels: 1,
+      stroked: true,
+      getLineColor: () => [255, 0, 0, 200] as [number, number, number, number],
+      lineWidthMinPixels: 2,
       pickable: true,
     });
   }
@@ -1834,11 +1822,8 @@ export class DeckGLMap {
 
     // For GeoJSON layers, the data is in properties
     let data = info.object;
-    if (layerId === 'conflict-zones-layer' && info.object.properties) {
-      // Find the full conflict zone data from config
-      const conflictId = info.object.properties.id;
-      const fullConflict = CONFLICT_ZONES.find(c => c.id === conflictId);
-      if (fullConflict) data = fullConflict;
+    if (layerId === 'conflict-zones-layer' && info.object) {
+      data = info.object as (typeof CONFLICT_ZONES)[number];
     }
 
     // Get click coordinates relative to container
